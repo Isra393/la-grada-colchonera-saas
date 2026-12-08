@@ -521,6 +521,7 @@ export function montarJuego(contenedor, {
   let previo = performance.now();
   let raf = 0;
   let filtroPos = 'todos'; // filtro de posición del vestuario
+  let filtroRareza = 'todas'; // filtro de rareza del vestuario
   /** El club visto con el mod activo: solo los jugadores del equipo con el que se juega. */
   const clubDelPack = () => (club ? { ...club, jugadores: Object.fromEntries(Object.entries(club.jugadores).filter(([k]) => packDe(k) === packJuego)) } : club);
 
@@ -1071,27 +1072,76 @@ export function montarJuego(contenedor, {
   function pintarVestuario() {
     const lista = q('[data-campo="personajes"]');
     const scroll = lista.scrollTop;
-    const claves = jugadoresDePack(packJuego); // solo el equipo con el que se juega (el del mod activo o el Atleti)
+    const claves = jugadoresDePack(packJuego);
+
     if (previa && packDe(previa) !== packJuego) previa = null;
-    q('[data-campo="filtros"]').innerHTML = ['todos', ...ORDEN_POSICIONES].map((f) => {
-      const n = f === 'todos' ? claves.length : claves.filter((c) => PERSONAJES[c].posicion === f).length;
-      if (!n) return '';
-      return `<button type="button" class="filtro" data-filtro="${f}" aria-pressed="${filtroPos === f}">${f === 'todos' ? 'Todos' : POSICIONES[f].nombre} <span>${n}</span></button>`;
-    }).join('') + (estadoClub === 'listo' ? `<span class="vest__cuenta">${claves.filter((c) => club.jugadores[c]).length} de ${claves.length} fichados</span>` : '');
+
+    const rarezas = ['comun', 'raro', 'epico', 'leyenda'];
+
+    q('[data-campo="filtros"]').innerHTML =
+      ['todos', ...ORDEN_POSICIONES].map((f) => {
+        const n = f === 'todos'
+          ? claves.length
+          : claves.filter((c) => PERSONAJES[c].posicion === f).length;
+
+        if (!n) return '';
+
+        return `<button type="button" class="filtro"
+          data-filtro="${f}"
+          aria-pressed="${filtroPos === f}">
+          ${f === 'todos' ? 'Todos' : POSICIONES[f].nombre}
+          <span>${n}</span>
+        </button>`;
+      }).join('') +
+
+      `<span class="vest__separador">Rareza:</span>` +
+
+      `<button type="button" class="filtro"
+        data-filtro-rareza="todas"
+        aria-pressed="${filtroRareza === 'todas'}">
+        Todas
+      </button>` +
+
+      rarezas.map((f) => {
+        const n = claves.filter((c) => rareza(c).id === f).length;
+        if (!n) return '';
+
+        const ejemplo = claves.find((c) => rareza(c).id === f);
+        const nombre = rareza(ejemplo).nombre;
+
+        return `<button type="button" class="filtro"
+          data-filtro-rareza="${f}"
+          aria-pressed="${filtroRareza === f}">
+          ${nombre} <span>${n}</span>
+        </button>`;
+      }).join('') +
+
+      (estadoClub === 'listo'
+        ? `<span class="vest__cuenta">${claves.filter((c) => club.jugadores[c]).length} de ${claves.length} fichados</span>`
+        : '');
+
     const visibles = claves
-      .filter((c) => filtroPos === 'todos' || PERSONAJES[c].posicion === filtroPos)
-      .sort((x, y) => (Number(posee(y)) - Number(posee(x))) || porPosicion(x, y));
+      .filter((c) =>
+        (filtroPos === 'todos' || PERSONAJES[c].posicion === filtroPos) &&
+        (filtroRareza === 'todas' || rareza(c).id === filtroRareza)
+      )
+      .sort((x, y) =>
+        (Number(posee(y)) - Number(posee(x))) || porPosicion(x, y)
+      );
+
     lista.innerHTML = visibles.map((clave) => {
       const p = PERSONAJES[clave];
       const tengo = posee(clave);
       const visto = (previa ?? eleccion.personaje) === clave;
-      const escaparate = !tengo && PACKS[p.pack]?.dlc; // jugador del mod aún sin fichar: retrato en color
+      const escaparate = !tengo && PACKS[p.pack]?.dlc;
+
       return `<li><button type="button" class="ficha${tengo ? '' : ' ficha--bloqueada'}${escaparate ? ' ficha--dlc' : ''}" data-personaje="${clave}" aria-pressed="${visto}" ${tengo ? '' : 'aria-label="' + p.nombre + ' (sin fichar)"'}>
         <img class="ficha__retrato" alt="" width="40" height="50" src="${retratoUrl(`p:${clave}`, aspectoDe('personaje', clave))}">
         <span class="ficha__texto"><span class="ficha__nombre">${p.nombre}${eleccion.personaje === clave ? ' ✔' : ''}</span><span class="ficha__posicion">${POSICIONES[p.posicion].nombre} · ${p.habilidades.length} hab. · ${tengo ? (p.nacionalidad ?? '') : 'Sin fichar'}</span></span>
         ${tengo ? '' : icono('candado', 18)}
       </button></li>`;
     }).join('');
+
     lista.scrollTop = scroll;
     pintarDetalle();
     pintarEquipaciones();
@@ -2006,6 +2056,12 @@ export function montarJuego(contenedor, {
     const interruptor = ev.target.closest('[data-mod]');
     if (interruptor) {
       cambiarMod(interruptor.getAttribute('aria-checked') === 'true' ? null : interruptor.dataset.mod);
+      return;
+    }
+    const filtroR = ev.target.closest('[data-filtro-rareza]');
+    if (filtroR) {
+      filtroRareza = filtroR.dataset.filtroRareza;
+      pintarVestuario();
       return;
     }
     const filtro = ev.target.closest('[data-filtro]');
